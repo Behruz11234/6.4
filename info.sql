@@ -1,4 +1,4 @@
-
+----------- 1-------------
 CREATE OR REPLACE FUNCTION get_student_age(student_id INT)
 RETURNS INT AS $$
 DECLARE
@@ -104,3 +104,83 @@ CREATE TRIGGER trg_check_duplicate
 BEFORE INSERT ON enrollments
 FOR EACH ROW
 EXECUTE FUNCTION check_duplicate_enrollment();
+
+---------- 2-Topshiriq ----------
+
+--------1-------
+
+CREATE OR REPLACE FUNCTION get_top_student(p_course_id INT)
+RETURNS TABLE(
+    student_name VARCHAR,
+    grade        NUMERIC,
+    enrolled_at  TIMESTAMP
+) AS $$
+BEGIN
+    RETURN QUERY
+    SELECT
+        s.name,
+        g.grade,
+        e.enrolled_at
+    FROM students s
+    JOIN enrollments e ON s.id = e.student_id
+    JOIN grades     g ON s.id = g.student_id
+                      AND e.course_id = g.course_id
+    WHERE e.course_id = p_course_id
+    ORDER BY g.grade DESC
+    LIMIT 1;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Ishlatish:
+SELECT * FROM get_top_student(2);
+
+------------2--------------
+
+CREATE OR REPLACE PROCEDURE count_enrolled_students(
+    p_course_id  IN  INT,
+    p_count      OUT INT
+)
+AS $$
+BEGIN
+    SELECT COUNT(*) INTO p_count
+    FROM enrollments
+    WHERE course_id = p_course_id;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Ishlatish:
+DO $$
+DECLARE
+    talabalar_soni INT;
+BEGIN
+    CALL count_enrolled_students(2, talabalar_soni);
+    RAISE NOTICE 'Kursga ro''yxatdan o''tgan talabalar soni: %', talabalar_soni;
+END;
+$$;
+
+
+----------3--------
+CREATE OR REPLACE FUNCTION notify_enrollment_success()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO notifications (student_id, message, created_at)
+    VALUES (
+        NEW.student_id,
+        'Sizning ro''yxatdan o''tishingiz muvaffaqiyatli amalga oshdi',
+        CURRENT_TIMESTAMP
+    );
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_enrollment_success
+AFTER INSERT ON enrollments
+FOR EACH ROW
+EXECUTE FUNCTION notify_enrollment_success();
+
+-- Tekshirish (trigger avtomatik ishlaydi):
+INSERT INTO enrollments (course_id, student_id, enrolled_at)
+VALUES (2, 5, CURRENT_TIMESTAMP);
+
+-- Natijani ko'rish:
+SELECT * FROM notifications ORDER BY created_at DESC LIMIT 5;
